@@ -207,7 +207,7 @@
 
 //TELL ME WHAT FACTION THIS ONE BELONGS TO
 /obj/machinery/influence_console/proc/ReturnCityFaction(job_name, only_find_leader = FALSE)
-	if(only_find_leader && job_name in GLOB.command_positions)
+	if(only_find_leader && !(job_name in GLOB.command_positions))
 		return
 
 	var/list/active_factions = SScity_factions.ReturnActiveFactions()
@@ -370,3 +370,62 @@
 		last_tribute = world.time
 
 #undef CITY_INFLU_BUTTON
+
+/*----------\
+|Remote Item|
+\----------*/
+/obj/item/influence_scanner
+	name = "unlinked influence scanner"
+	desc = "A device that links to a factions influence console. \
+		Can be used in the field to retrieve money from fallen faction leaders \
+		that the user was tributary to."
+	icon = 'ModularLobotomy/_Lobotomyicons/teguitems.dmi'
+	icon_state = "gadget5"
+	w_class = WEIGHT_CLASS_SMALL
+	force = 5
+	var/datum/city_faction_profile/faction_profile
+	var/obj/machinery/influence_console/IC
+
+/obj/item/influence_scanner/examine(mob/living/M)
+	. = ..()
+	if(!IC)
+		. += span_notice("Requires link to Influence Console.")
+	. += span_notice("Currently Linked to [faction_profile ? faction_profile.name : "none"].")
+	if(faction_profile)
+		. += span_notice("Loyal to [faction_profile.loyalty]")
+
+/obj/item/influence_scanner/Destroy()
+	faction_profile = null
+	IC = null
+	return ..()
+
+/obj/item/influence_scanner/attack_obj(obj/O, mob/living/carbon/user)
+	if(user.a_intent != INTENT_HARM)
+		if(istype(O, /obj/machinery/influence_console))
+			IC = O
+			LinkToFaction(user, IC)
+			return
+	return ..()
+
+/obj/item/influence_scanner/afterattack(atom/target, mob/user, proximity_flag)
+	. = ..()
+	// Adjacent thing.
+	if(proximity_flag == 1 && faction_profile && IC)
+		if(!isliving(target))
+			return
+		var/mob/living/L = target
+		var/datum/city_faction/CF = IC.ReturnCityFaction(L.job, TRUE)
+		if(CF)
+			if(CF.name == faction_profile.loyalty)
+				//reset loyalty var for our faction and spawn some money
+				say("Contract with [CF.name] broken, payment issued.")
+				faction_profile.Pledge()
+				new /obj/item/stack/spacecash/c1000 (get_turf(user))
+
+/obj/item/influence_scanner/proc/LinkToFaction(mob/living/user, obj/machinery/influence_console/IC)
+	if(faction_profile)
+		return
+	if(!user)
+		return
+	faction_profile = IC.RegisterFaction(user)
+	name = "[faction_profile.name] influence scanner"
